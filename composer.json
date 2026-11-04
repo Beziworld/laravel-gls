@@ -1,0 +1,77 @@
+{
+    "name": "beziworld/laravel-gls",
+    "description": "GLS Poland (ADE-Plus WebAPI) client for Laravel: consignments, labels, pickup confirmations, ParcelShop search, services and tracking over SOAP, without ext-soap.",
+    "keywords": ["laravel","gls","gls-poland","courier","shipping","parcelshop","kurier","poland"],
+    "homepage": "https://github.com/beziworld/laravel-gls",
+    "license": "MIT",
+    "type": "library",
+    "authors": [
+        {
+            "name": "Kamil Ćwiertnia",
+            "email": "biuro@beziworld.eu",
+            "homepage": "https://beziworld.eu",
+            "role": "Maintainer"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/beziworld/laravel-gls/issues",
+        "source": "https://github.com/beziworld/laravel-gls"
+    },
+    "require": {
+        "php": "^8.3",
+        "ext-dom": "*",
+        "ext-json": "*",
+        "guzzlehttp/guzzle": "^7.8",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.18",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^3.7|^4.0",
+        "pestphp/pest-plugin-laravel": "^3.0|^4.0",
+        "phpstan/phpstan-strict-rules": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Beziworld\\Gls\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Beziworld\\Gls\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "test-coverage": "pest --coverage --min=80",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "format": "pint",
+        "lint": "pint --test",
+        "ci": [
+            "@lint",
+            "@analyse",
+            "@test"
+        ]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Beziworld\\Gls\\GlsServiceProvider"
+            ],
+            "aliases": {
+                "Gls": "Beziworld\\Gls\\Facades\\Gls"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
