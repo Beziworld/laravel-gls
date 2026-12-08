@@ -8,6 +8,7 @@ use Beziworld\Gls\Exceptions\InvalidConfiguration;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Psr\Log\LoggerInterface;
 
 /**
  * Resolves GLS clients for any number of ADE accounts.
@@ -30,6 +31,7 @@ final class GlsManager
         private readonly HttpFactory $http,
         private readonly Config $config,
         private readonly ?CacheFactory $cache = null,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     /**
@@ -41,7 +43,7 @@ final class GlsManager
     {
         $name ??= $this->getDefaultConnection();
 
-        return $this->clients[$name] ??= new GlsClient($this->http, $this->configFor($name), $this->cache);
+        return $this->clients[$name] ??= new GlsClient($this->http, $this->configFor($name), $this->cache, $this->logger);
     }
 
     /**
@@ -55,6 +57,7 @@ final class GlsManager
             $this->http,
             $config instanceof GlsConfig ? $config : GlsConfig::fromArray(self::merge($this->shared(), $config), 'runtime'),
             $this->cache,
+            $this->logger,
         );
     }
 

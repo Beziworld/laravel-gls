@@ -215,9 +215,39 @@ Każda inna operacja jest dostępna przez `Gls::call('adeProfile_GetIDs')`.
 
 ## Testy w aplikacji
 
+`Gls::fake()` odpowiada na każdą operację ADE przygotowaną kopertą SOAP dobraną według nagłówka SOAPAction, na
+endpointach sandbox i produkcji oraz na każdym endpoincie skonfigurowanym dla połączenia, więc w testach działają
+prawdziwi klienci, obsługa sesji i obiekty danych, bez połączenia z siecią. Operacja bez przygotowanej odpowiedzi
+dostaje błąd SOAP. Asercje widzą tylko zapytania wysłane do ADE.
+
 ```php
-Http::fake(['adeplus.gls-poland.com/*' => Http::response($kopertaSoap)]);
+use Beziworld\Gls\Facades\Gls;
+
+Gls::fake();   // przesyłka 1234, paczka 12345678901, potwierdzenie nadania 77, etykiety PDF
+Gls::fake(['adeTrackID_Get' => '<track_id>AB12CD</track_id>']);   // zawartość elementu "return"
+
+Gls::assertShipmentCreated(fn (string $soapBody) => str_contains($soapBody, 'Kowalski'));
+Gls::assertLabelRequested(1234);
+Gls::assertPickupOrdered();
+Gls::assertNothingSent();
 ```
+
+## Niezawodność i diagnostyka
+
+- **Ponawianie:** błędy połączenia, HTTP 429 i 5xx bez błędu SOAP są ponawiane z rosnącym opóźnieniem
+  (`GLS_RETRY_ATTEMPTS=3`, `GLS_RETRY_SLEEP=200` ms, `1` wyłącza; `retry` można nadpisać w połączeniu) dla logowania,
+  odczytów, etykiet, potwierdzeń, dowodów doręczenia i słowników. Błędy SOAP są odpowiedzią usługi i nie są ponawiane
+  (wygasła sesja nadal jest odnawiana raz). `adePreparingBox_Insert`, `adePreparingBox_DeleteConsign`,
+  `adePreparingBox_DeleteParcel`, `adePickup_Create` i `adeCourier_Order` nigdy nie są ponawiane.
+- **Logi:** `GLS_LOG_CHANNEL` wskazuje kanał logów, do którego trafia metoda, URL, status i czas każdego zapytania
+  każdego połączenia. Treść SOAP, sesje i dane dostępowe nigdy nie są logowane.
+- **Sprawdzenie połączenia:** `php artisan gls:ping [--connection=second-account]` loguje się i odczytuje usługi
+  dostępne dla konta.
+- **About:** `php artisan about` pokazuje domyślne połączenie, liczbę połączeń, środowisko, obecność danych
+  dostępowych domyślnego połączenia, magazyn sesji i kanał logów.
+
+ADE WebAPI nie zwraca zdarzeń śledzenia (tylko TrackID i dowód doręczenia), więc pakiet nie ma komendy odpytującej
+statusy.
 
 ## Rozwój
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Beziworld\Gls;
 
 use Beziworld\Gls\Exceptions\InvalidConfiguration;
+use Beziworld\Gls\Support\RetryPolicy;
 
 /**
  * Validated, immutable configuration of one GLS ADE account.
@@ -38,6 +39,8 @@ final readonly class GlsConfig
         public int $sessionTtl = self::DEFAULT_SESSION_TTL,
         public string $timezone = 'Europe/Warsaw',
         public string $name = 'default',
+        public int $retryAttempts = 3,
+        public int $retrySleep = 200,
     ) {}
 
     /**
@@ -61,6 +64,8 @@ final readonly class GlsConfig
             sessionTtl: $positive('session_ttl', self::DEFAULT_SESSION_TTL),
             timezone: $string('timezone') ?? 'Europe/Warsaw',
             name: $name,
+            retryAttempts: self::positiveInt(data_get($config, 'retry.attempts'), 3),
+            retrySleep: self::positiveInt(data_get($config, 'retry.sleep'), 200),
         );
     }
 
@@ -80,11 +85,21 @@ final readonly class GlsConfig
         return $this->sandbox ? self::ENDPOINT_SANDBOX : self::ENDPOINT_PRODUCTION;
     }
 
+    public function retryPolicy(): RetryPolicy
+    {
+        return new RetryPolicy($this->retryAttempts, $this->retrySleep);
+    }
+
     /**
      * Cache key of the session identifier, unique per endpoint and account.
      */
     public function sessionKey(): string
     {
         return 'gls:session:' . hash('sha256', $this->endpoint() . '|' . $this->username . '|' . ($this->integrator ?? ''));
+    }
+
+    private static function positiveInt(mixed $value, int $default): int
+    {
+        return is_numeric($value) && (int) $value >= 1 ? (int) $value : $default;
     }
 }

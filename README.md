@@ -214,9 +214,42 @@ operation is available through `Gls::call('adeProfile_GetIDs')`.
 
 ## Testing your application
 
+`Gls::fake()` answers every ADE operation with a canned SOAP envelope chosen by the SOAPAction header, on the sandbox
+and production endpoints and on every endpoint configured for a connection, so the real clients, the session handling
+and the data objects run in your tests without network access. An operation without a canned response is answered
+with a SOAP fault. Assertions see only requests sent to ADE.
+
 ```php
-Http::fake(['adeplus.gls-poland.com/*' => Http::response($soapEnvelope)]);
+use Beziworld\Gls\Facades\Gls;
+
+Gls::fake();   // consignment 1234, parcel 12345678901, pickup confirmation 77, PDF labels
+Gls::fake(['adeTrackID_Get' => '<track_id>AB12CD</track_id>']);   // content of the "return" element
+
+$this->post('/orders/1001/ship');
+
+Gls::assertShipmentCreated(fn (string $soapBody) => str_contains($soapBody, 'Kowalski'));
+Gls::assertLabelRequested(1234);
+Gls::assertPickupOrdered();
+Gls::assertSentCount(4);   // adeLogin is a request too
+Gls::assertNothingSent();
 ```
+
+## Reliability and diagnostics
+
+- **Retries:** connection errors, HTTP 429 and 5xx responses without a SOAP fault are retried with an exponential
+  delay (`GLS_RETRY_ATTEMPTS=3`, `GLS_RETRY_SLEEP=200` ms, `1` disables it; `retry` can be overridden per connection)
+  for logins, reads, labels, receipts, proofs of delivery and dictionaries. SOAP faults are answers and are not
+  repeated (expired sessions are still renewed once). `adePreparingBox_Insert`, `adePreparingBox_DeleteConsign`,
+  `adePreparingBox_DeleteParcel`, `adePickup_Create` and `adeCourier_Order` are never retried.
+- **Logging:** set `GLS_LOG_CHANNEL` to a log channel to record the method, URL, status and duration of every request
+  of every connection. SOAP bodies, sessions and credentials are never logged.
+- **Health check:** `php artisan gls:ping [--connection=second-account]` logs in and reads the services allowed for the
+  account.
+- **About:** `php artisan about` shows the default connection, the number of connections, the environment, whether
+  the credentials of the default connection are set, the session store and the log channel.
+
+ADE WebAPI returns no tracking events (only TrackID and proof of delivery), so the package has no status polling
+command.
 
 ## Development
 

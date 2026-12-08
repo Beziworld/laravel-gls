@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Beziworld\Gls\Facades;
 
 use Beziworld\Gls\GlsManager;
+use Beziworld\Gls\Testing\GlsFake;
+use Closure;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Facade;
 
 /**
@@ -58,8 +61,89 @@ use Illuminate\Support\Facades\Facade;
  */
 final class Gls extends Facade
 {
+    /**
+     * Replaces GLS ADE HTTP responses with canned ones for the current test.
+     *
+     * @param array<string, mixed> $responses Overrides keyed by an API path pattern, see GlsFake::fake().
+     */
+    public static function fake(array $responses = []): GlsFake
+    {
+        return self::testDouble()->fake($responses);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertSent($callback);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertNotSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertNotSent($callback);
+    }
+
+    public static function assertSentCount(int $count): void
+    {
+        self::testDouble()->assertSentCount($count);
+    }
+
+    public static function assertNothingSent(): void
+    {
+        self::testDouble()->assertNothingSent();
+    }
+
+    /**
+     * @param (Closure(string): bool)|null $callback
+     */
+    public static function assertShipmentCreated(?Closure $callback = null): void
+    {
+        self::testDouble()->assertShipmentCreated($callback);
+    }
+
+    public static function assertLabelRequested(?int $consignmentId = null): void
+    {
+        self::testDouble()->assertLabelRequested($consignmentId);
+    }
+
+    public static function assertPickupOrdered(): void
+    {
+        self::testDouble()->assertPickupOrdered();
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     * @return \Illuminate\Support\Collection<int, \Illuminate\Http\Client\Request>
+     */
+    public static function recorded(?Closure $callback = null): \Illuminate\Support\Collection
+    {
+        return self::testDouble()->recorded($callback);
+    }
+
     protected static function getFacadeAccessor(): string
     {
         return GlsManager::class;
+    }
+
+    /**
+     * Test double covering the standard endpoints and every endpoint configured globally or per connection.
+     */
+    private static function testDouble(): GlsFake
+    {
+        $app = static::getFacadeApplication();
+        $config = $app?->make('config')->get('gls', []);
+        $endpoints = [];
+
+        foreach ([$config, ...(is_array($config) && is_array($config['connections'] ?? null) ? array_values($config['connections']) : [])] as $options) {
+            if (is_array($options) && is_string($endpoint = $options['endpoint'] ?? null) && trim($endpoint) !== '') {
+                $endpoints[] = trim($endpoint);
+            }
+        }
+
+        return new GlsFake($app?->make(HttpFactory::class) ?? new HttpFactory(), $endpoints);
     }
 }

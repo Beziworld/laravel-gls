@@ -98,4 +98,31 @@ return [
     // Time zone of the dates returned by ADE (pickup confirmation creation time).
     'timezone' => env('GLS_TIMEZONE', 'Europe/Warsaw'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Retries and logging
+    |--------------------------------------------------------------------------
+    |
+    | Connection errors, HTTP 429 and 5xx responses without a SOAP fault are
+    | retried with an exponential delay for logins, reads, labels, receipts
+    | and dictionaries (attempts is the total number of tries, 1 disables
+    | retrying; "retry" can be overridden per connection). Adding and deleting
+    | consignments, pickup confirmations and courier orders are never
+    | retried.
+    |
+    | Set a log channel to record the method, URL, status and duration of
+    | every request of every connection. SOAP bodies, sessions and
+    | credentials are never logged.
+    |
+    */
+
+    'retry' => [
+        'attempts' => (int) env('GLS_RETRY_ATTEMPTS', 3),
+        'sleep' => (int) env('GLS_RETRY_SLEEP', 200),
+    ],
+
+    'log' => [
+        'channel' => env('GLS_LOG_CHANNEL'),
+    ],
+
 ];

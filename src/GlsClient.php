@@ -13,6 +13,7 @@ use Beziworld\Gls\Data\Services;
 use Beziworld\Gls\Exceptions\ApiException;
 use Beziworld\Gls\Exceptions\ConnectionException;
 use Beziworld\Gls\Support\Field;
+use Beziworld\Gls\Support\HttpLogger;
 use Beziworld\Gls\Support\Soap;
 use Beziworld\Gls\Support\TrackingUrl;
 use Carbon\CarbonImmutable;
@@ -21,6 +22,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Http\Client\ConnectionException as HttpConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Psr\Log\LoggerInterface;
 
 /**
  * GLS Poland ADE-Plus WebAPI 2 client for one account (SOAP, document/literal).
@@ -32,8 +34,15 @@ use Illuminate\Http\Client\Factory as HttpFactory;
  * processes. When ADE reports an expired or unknown session
  * (err_sess_expired, err_sess_not_found), the client logs in again and
  * repeats the call once: such a fault guarantees that the operation was not
- * executed. Calls are never repeated after transport errors, because
- * adePreparingBox_Insert and adePickup_Create are not idempotent.
+ * executed.
+ *
+ * Retries: connection errors, HTTP 429 and 5xx responses without a SOAP
+ * fault are retried with an exponential delay only for the operations in
+ * RETRYABLE_OPERATIONS (logins, reads, labels, receipts and dictionaries).
+ * Operations that create, delete or order something (adePreparingBox_Insert,
+ * adePreparingBox_DeleteConsign, adePreparingBox_DeleteParcel,
+ * adePickup_Create, adeCourier_Order) are never repeated after a transport
+ * error, because they are not idempotent.
  *
  * Workflow: consignments are added to the preparing box ("przygotowalnia"),
  * labels can be printed from there, and a pickup confirmation ("potwierdzenie
@@ -49,12 +58,49 @@ final class GlsClient
 
     public const int PICKUP_DESCRIPTION_LIMIT = 40;
 
+    /**
+     * Operations that are safe to repeat after a transient failure.
+     */
+    public const array RETRYABLE_OPERATIONS = [
+        'adeLogin',
+        'adeLoginIntegrator',
+        'adeLogout',
+        'adePreparingBox_GetConsign',
+        'adePreparingBox_GetConsignIDs',
+        'adePreparingBox_GetConsignLabels',
+        'adePreparingBox_GetConsignLabelsExt',
+        'adePreparingBox_GetConsignsLabels',
+        'adePickup_Get',
+        'adePickup_GetIDs',
+        'adePickup_GetConsign',
+        'adePickup_GetConsignIDs',
+        'adePickup_GetConsignBinds',
+        'adePickup_GetConsignLabels',
+        'adePickup_GetLabels',
+        'adePickup_GetParcelsLabels',
+        'adePickup_GetReceipt',
+        'adePickup_ParcelNumberSearch',
+        'adeServices_GetAllowed',
+        'adeServices_GetGuaranteed',
+        'adeServices_GetMaxCOD',
+        'adeServices_GetMaxParcelWeights',
+        'adeServices_GetCountriesSDS',
+        'adeZip_GetCity',
+        'adeZip_GetCities',
+        'adeParcelShop3_SearchByZip',
+        'adeParcelShop_SearchByID',
+        'adeParcelShop3_GetByCountry',
+        'adeTrackID_Get',
+        'adePOD_Get',
+    ];
+
     private ?string $session = null;
 
     public function __construct(
         private readonly HttpFactory $http,
         private readonly GlsConfig $config,
         private readonly ?CacheFactory $cache = null,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     public function config(): GlsConfig
@@ -562,12 +608,21 @@ final class GlsClient
     {
         $envelope = Soap::envelope($this->config->namespace(), $operation, $parameters);
 
+        $request = $this->http->createPendingRequest()
+            ->timeout($this->config->timeout)
+            ->withHeaders(['SOAPAction' => '"' . $this->config->namespace() . '#' . $operation . '"'])
+            ->withBody($envelope, 'text/xml; charset=utf-8');
+
+        if ($this->logger !== null) {
+            $request->withMiddleware(HttpLogger::middleware($this->logger, 'GLS ADE'));
+        }
+
+        if (in_array($operation, self::RETRYABLE_OPERATIONS, true)) {
+            $request = $this->config->retryPolicy()->apply($request);
+        }
+
         try {
-            $response = $this->http->createPendingRequest()
-                ->timeout($this->config->timeout)
-                ->withHeaders(['SOAPAction' => '"' . $this->config->namespace() . '#' . $operation . '"'])
-                ->withBody($envelope, 'text/xml; charset=utf-8')
-                ->post($this->config->endpoint());
+            $response = $request->post($this->config->endpoint());
         } catch (HttpConnectionException $exception) {
             throw ConnectionException::during($operation, $exception);
         }
